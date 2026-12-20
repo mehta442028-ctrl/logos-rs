@@ -208,36 +208,12 @@ Use **Manage translations** to hide/show translations in the dropdown menus.
 Currently selected translations cannot be hidden.
 
 
-### Automatic connections for imported DOCX translations
+### Imports do not guess original-language links
 
-New imports automatically receive **unreviewed word-alignment suggestions**.
-Every word becomes clickable; suggested connections open the matching Greek or
-Hebrew occurrences from that same verse. Words without reliable evidence remain
-unlinked. Bundled editorial tags and existing imports are unchanged.
-
-Offline mode uses same-language tagged reference words, English lexicon glosses,
-and repeated verse-level co-occurrence. Its coverage and accuracy depend on the
-translation and document size. Small Norwegian samples often provide too little
-evidence; importing a full translation helps. These are suggestions, not an
-expert-reviewed reverse interlinear. Verse-number differences can reduce coverage.
-
-Optional AI assistance is off by default. In **Import Bible**, select it, enter an
-OpenAI model supporting Structured Outputs, and set the maximum number of verses
-(default 20, maximum 1000). The app sends those verses' translated tokens and
-original words/definitions to OpenAI; API usage is billed separately. It never
-uploads the DOCX file or calls AI in offline mode. The request uses `store: false`.
-Configure `OPENAI_API_KEY` in the app's launch environment; the app does not write
-the key to its database or settings. Do not put keys in shared scripts or documents.
-The model's confidence score is not a guarantee of accuracy. All generated links
-remain marked as unreviewed, including AI links.
-
-CLI offline import uses the same automatic process. To enable AI explicitly, add
-`--ai` and configure `OPENAI_API_KEY`, `LEVERBE_ALIGNMENT_MODEL`, and optionally
-`LEVERBE_AI_MAX_VERSES`. If AI fails, the import keeps offline suggestions and
-reports the interruption. Imports run in a database transaction; keep the app
-open until the completion message. AI mode processes at most the selected limit
-of eligible verses; the rest retain offline suggestions. Unusually long verses
-are kept local. Existing imported translations are not silently reprocessed.
+New DOCX imports are text-only unless explicit prepared connections are included
+in the document. The automatic offline and AI inference feature and `--ai` option
+have been removed. Imported words remain searchable and clickable for text study.
+Previously stored links and bundled original-language resources are preserved.
 
 ### Word study and offline commentary library
 
@@ -282,8 +258,8 @@ Set `LEVERBE_LIBRARY` only to override its location for development.
 
 A prepared DOCX can carry `customXml/leverbeAlignment.xml`, an XML wrapper in
 `urn:leverbe:alignment:1` containing version-1 `leverbe-alignment` JSON. The normal
-importer recognizes it automatically. Prepared links take precedence over automatic
-alignment; unmatched words stay unlinked, and no AI request is made. Choose the
+importer recognizes it automatically. Explicit prepared links are read as data; unmatched words stay unlinked, and no
+automatic alignment or AI request is made. Choose the
 language recorded in the document (for example `nb`).
 
 Each verse records exact whitespace-delimited target tokens and each linked
@@ -303,3 +279,24 @@ references. Such exclusions require a separate, verified versification map.
 Do not publish copyrighted personal translation files or their embedded metadata
 to this repository. Preserve the source wording; flag omissions instead of filling
 them from another translation.
+
+
+### Optional wording comparison and local Norwegian texts
+
+Click **Compare** to compare the primary translation with the selected second,
+third and fourth translations. Use the existing translation selectors and +/−
+translation controls for 2–4 texts. The primary line and shared words use the normal
+text color. Each other translation has a distinct color; additions/replacements
+use that color, and omitted primary words receive a translucent colored strikeout.
+Each comparison has its own line so overlapping differences remain readable.
+Word order, punctuation and case are compared literally; meaning is not inferred.
+Missing verses are explicitly identified. References are matched as supplied, so
+incomplete source files and different numbering can affect the comparison.
+
+`tools/build_local_bibles.py FOLDER data/local-bibles.json.gz` prepares a private
+bundle from the provided 2011, 2024, BGO and NB88 TXT files. The local `.deb` can
+include this bundle. At startup it is installed into the separate personal database
+as NO2011, NO2024, BGO and NB88, without guessing original-language connections.
+Imports are transactional and idempotent. An unrelated personal translation using
+one of those codes is never overwritten. The public GitHub package does not contain
+these user-supplied texts; they must be included locally by a user entitled to use them.

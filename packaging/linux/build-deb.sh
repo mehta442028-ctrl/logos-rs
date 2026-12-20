@@ -21,6 +21,10 @@ dest="$stage/$pkg"
 
 install -Dm755 "$root/target/release/logos-rs" "$dest/usr/bin/leverbe-parallel"
 install -Dm755 "$root/target/release/import-docx" "$dest/usr/bin/leverbe-import-docx"
+install -Dm755 "$root/target/release/import-local" "$dest/usr/bin/leverbe-import-local"
+if [[ -f "$root/data/local-bibles.json.gz" ]]; then
+  install -Dm644 "$root/data/local-bibles.json.gz" "$dest/usr/share/leverbe-parallel/local-bibles.json.gz"
+fi
 strip --strip-unneeded "$dest/usr/bin/leverbe-parallel"
 install -Dm644 "$root/data/bible.db" "$dest/usr/share/leverbe-parallel/bible.db"
 install -Dm644 "$root/data/study-library.db" "$dest/usr/share/leverbe-parallel/study-library.db"

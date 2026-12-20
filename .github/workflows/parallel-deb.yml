@@ -38,7 +38,7 @@ jobs:
         with:
           cache-on-failure: true
       - name: Build application and DOCX importer
-        run: cargo build --release --locked --bin logos-rs --bin import --bin import-docx
+        run: cargo build --release --locked --bin logos-rs --bin import --bin import-docx --bin import-local
       - name: Test
         env:
           LAYOUT_SNAPSHOTS: layout-snapshots

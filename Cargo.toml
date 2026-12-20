@@ -34,6 +34,10 @@ path = "src/bin/import.rs"
 name = "import-docx"
 path = "src/bin/import_docx.rs"
 
+[[bin]]
+name = "import-local"
+path = "src/bin/import_local.rs"
+
 # Optimize dependencies (bundled SQLite, slint) even in dev for snappy iteration
 [profile.dev.package."*"]
 opt-level = 2

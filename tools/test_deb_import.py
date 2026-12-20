@@ -48,16 +48,14 @@ with tempfile.TemporaryDirectory() as tmp:
             JOIN translations ON translation_id=translations.id
             WHERE code='CITEST' ''').fetchall() == [(1, 1, 1, "Prøvetekst ἀγάπη ברא")]
         assert db.execute("SELECT count(*) FROM verses_fts WHERE verses_fts MATCH 'Prøvetekst'").fetchone()[0] > 0
-    # Automatic offline import must connect a known English word to an
-    # original-language occurrence, never to a lexicon entry absent in verse.
+    # Ordinary imports must never infer original-language connections.
     english = tmp / "english.docx"
     with ZipFile(english, "w") as archive:
         archive.writestr("word/document.xml", '''<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>[[@Bible:Genesis 1:1]] God mysteryword</w:t></w:r></w:p></w:body></w:document>''')
     subprocess.run(["/usr/bin/leverbe-import-docx", str(english), "CIALIGN", "Alignment test", "en"], env=env, check=True)
     with sqlite3.connect(personal) as db:
         row = db.execute("SELECT w.strongs FROM words w JOIN translations t ON t.id=w.translation_id WHERE t.code='CIALIGN' AND w.position=0").fetchone()
-        assert row == ("H430",), row
-        assert db.execute("SELECT count(*) FROM personal_word_links p JOIN translations t ON t.id=p.translation_id WHERE t.code='CIALIGN'").fetchone()[0] > 0
+        assert row == (None,), row
         assert db.execute("SELECT w.strongs FROM words w JOIN translations t ON t.id=w.translation_id WHERE t.code='CIALIGN' AND w.position=1").fetchone() == (None,)
     # Prepared links are portable, source-specific and never regenerated on import.
     import json
@@ -85,6 +83,16 @@ with tempfile.TemporaryDirectory() as tmp:
     payload['verses'][0]['tokens'][0]='72';payload['verses'][0]['links'][0]['sources'][0]['text']='different edition';write_prepared(payload)
     assert subprocess.run(['/usr/bin/leverbe-import-docx',str(prepared),'CIBAD2','Invalid source','nb'],env=env).returncode!=0
     assert digest(personal)==stable
+    # Local supplied texts install idempotently, without inference or replacing other imports.
+    import gzip
+    bundle=tmp/'local.json.gz'
+    bundle.write_bytes(gzip.compress(json.dumps({'version':1,'translations':[{'code':'LOCALTEST','name':'Local fixture','digest':'a'*64,'verses':[{'book':1,'chapter':1,'verse':1,'text':'God 72 cattle'}]}]}).encode()))
+    local=['/usr/bin/leverbe-import-local',str(bundle)]
+    subprocess.run(local,env=env,check=True)
+    stable=digest(personal);subprocess.run(local,env=env,check=True);assert digest(personal)==stable
+    with sqlite3.connect(personal) as db:
+        assert db.execute("SELECT count(*) FROM translations WHERE code='LOCALTEST'").fetchone()[0]==1
+        assert db.execute("SELECT count(*) FROM words w JOIN translations t ON t.id=w.translation_id WHERE t.code='LOCALTEST' AND strongs IS NOT NULL").fetchone()[0]==0
     # Duplicate imports must fail without changing the database.
     personal_before = digest(personal)
     assert subprocess.run(cmd, env=env).returncode != 0

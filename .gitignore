@@ -13,3 +13,6 @@
 /data/ult/*.usfm
 /data/lexicon/*.xml
 /data/lexicon/*.js
+
+# Private, locally supplied translations are never published.
+/data/local-bibles.json.gz

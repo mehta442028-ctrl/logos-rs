@@ -4,6 +4,19 @@ use std::{collections::BTreeMap, path::{Path, PathBuf}, process::Command};
 use regex::Regex;
 use rusqlite::{Connection, params};
 use crate::canon::{BOOKS, Section};
+#[derive(Default,Debug)]
+pub struct ImportReport { pub verses:usize,pub words:usize,pub matched:usize,pub prepared:bool,pub reviewed:usize,pub flagged:usize }
+impl std::fmt::Display for ImportReport {fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+ if self.prepared {write!(f,"Imported {} verses with {} recorded word connections ({} marked context-reviewed). {} source notes. No new connections were guessed.",self.verses,self.matched,self.reviewed,self.flagged)}
+ else{write!(f,"Imported {} verses and {} words as text. No original-language connections were guessed.",self.verses,self.words)}
+}}
+pub fn insert_unlinked(conn:&Connection,tid:i64)->Result<ImportReport,Box<dyn std::error::Error>>{
+ let rows=conn.prepare("SELECT book,chapter,verse,text FROM verses WHERE translation_id=?1")?.query_map([tid],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,String>(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+ let mut report=ImportReport{verses:rows.len(),..Default::default()};
+ let mut stmt=conn.prepare("INSERT INTO words(translation_id,book,chapter,verse,position,text,lemma,strongs,morph,parsing) VALUES(?1,?2,?3,?4,?5,?6,'',NULL,'','')")?;
+ for (b,c,v,text) in rows {for(i,word)in text.split_whitespace().enumerate(){stmt.execute(params![tid,b,c,v,i as i64,word])?;report.words+=1;}}
+ conn.execute("UPDATE translations SET tagged=1 WHERE id=?1",[tid])?;Ok(report)
+}
 
 pub fn personal_db_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let dir = directories::ProjectDirs::from("", "", "leverbe-parallel")
@@ -21,13 +34,12 @@ fn parse_book(s: &str) -> Option<i64> {
 pub fn import_docx(
     source_db: &Path, file: &Path, code: &str, name: &str, lang: &str,
 ) -> Result<usize, Box<dyn std::error::Error>> {
-    Ok(import_docx_aligned(source_db, file, code, name, lang, None)?.verses)
+    Ok(import_docx_prepared(source_db, file, code, name, lang)?.verses)
 }
 
-pub fn import_docx_aligned(
+pub fn import_docx_prepared(
     source_db: &Path, file: &Path, code: &str, name: &str, lang: &str,
-    ai: Option<&crate::auto_align::AiConfig>,
-) -> Result<crate::auto_align::Report, Box<dyn std::error::Error>> {
+) -> Result<ImportReport, Box<dyn std::error::Error>> {
     let lang = lang.trim().to_lowercase();
     let lang = lang.as_str();
     let code = code.trim().to_uppercase();
@@ -106,7 +118,7 @@ pub fn import_docx_aligned(
         statement.execute(params![tid,book,chapter,verse,value])?;
     }
     drop(statement);
-    let report = if let Some(payload)=prepared { crate::prepared_align::apply(&tx,tid,&payload)? } else { crate::auto_align::align(&tx, tid, lang.trim(), ai)? };
+    let report = if let Some(payload)=prepared { crate::prepared_align::apply(&tx,tid,&payload)? } else { insert_unlinked(&tx, tid)? };
     tx.execute_batch("INSERT INTO verses_fts(verses_fts) VALUES('rebuild');")?;
     tx.commit()?;
     Ok(report)

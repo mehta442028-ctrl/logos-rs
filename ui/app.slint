@@ -670,6 +670,97 @@ component ParallelColumns inherits Rectangle {
     }
 }
 
+export struct CompareToken { text: string, kind: int }
+export struct CompareLine { code: string, tokens: [CompareToken], color-index: int, missing: bool, rtl: bool }
+export struct CompareRow { verse: int, primary: [CompareToken], missing-primary: bool, primary-rtl: bool, variants: [CompareLine] }
+
+component DiffFlow inherits Rectangle {
+    in property <[CompareToken]> tokens;
+    in property <color> tint;
+    in property <bool> rtl;
+    preferred-height: flow.preferred-height;
+    clip: true;
+    flow := FlexboxLayout {
+        width: root.width;
+        height: self.preferred-height;
+        spacing-horizontal: 4px;
+        spacing-vertical: 2px;
+        alignment: start;
+        cross-axis-alignment: start;
+        cross-axis-line-alignment: start;
+        flex-direction: root.rtl ? row-reverse : row;
+        for token in root.tokens: Rectangle {
+            width: label.width;
+            height: label.preferred-height + 2px;
+            measure := Text { visible: false; text: token.text; font-size: Theme.reading-size; }
+            label := Text {
+                width: min(measure.preferred-width,max(1px,flow.width));
+                height: self.preferred-height;
+                text: token.text;
+                font-size: Theme.reading-size;
+                color: token.kind == 1 ? root.tint : Theme.text;
+                wrap: word-wrap;
+            }
+            if token.kind == -1: Rectangle {
+                y: parent.height * 0.52;
+                width: parent.width;
+                height: 2px;
+                background: root.tint;
+                opacity: 0.48;
+            }
+        }
+    }
+}
+component ComparisonView inherits Rectangle {
+    in property <[CompareRow]> rows;
+    in property <string> primary-code;
+    in property <int> nav-epoch;
+    in property <int> target-index: -1;
+    property <bool> seeking;
+    public function land-at(y: length) {
+        if (!root.seeking || (y <= 0px && root.target-index > 0)) { return; }
+        scroller.content-y = max(-y,scroller.visible-height-scroller.content-height);
+        root.seeking = false;
+    }
+    init => { root.seeking = root.target-index >= 0; }
+    pure function tint(index: int) -> color { return index == 1 ? (Theme.dark ? #6ea8fe : #2563eb) : index == 2 ? (Theme.dark ? #ffbd66 : #985000) : (Theme.dark ? #d8a6ff : #8046b1); }
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        Text { text: "Wording comparison · Primary: " + root.primary-code; color: Theme.text; font-size: 15px; font-weight: 700; wrap: word-wrap; }
+        Text { text: "Normal text = shared wording. Colored text = additions or replacements. Faint colored strikeout = primary wording absent from that comparison. This compares words, not meaning; verse numbers are matched as supplied."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        scroller := ScrollView {
+            preferred-height: 0px;
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: body.preferred-height;
+            property <int> watch: root.nav-epoch;
+            changed watch => { self.content-y = 0px; root.seeking = root.target-index >= 0; }
+            body := VerticalLayout {
+                width: scroller.visible-width;
+                spacing: 18px;
+                for row[i] in root.rows: verse-block := Rectangle {
+                    Timer { interval: 20ms; running: root.seeking && i == root.target-index; triggered => { root.land-at(verse-block.y); } }
+                    preferred-height: verse-body.preferred-height;
+                    verse-body := VerticalLayout {
+                        width: parent.width;
+                        spacing: 5px;
+                        Text { text: root.primary-code + " · " + row.verse; color: Theme.text; font-weight: 700; font-size: 12px; }
+                        if row.missing-primary: Text { text: "Verse not present in the primary text"; color: Theme.muted; font-size: 12px; }
+                        DiffFlow { tokens: row.primary; tint: Theme.text; rtl: row.primary-rtl; }
+                        for line in row.variants: VerticalLayout {
+                            spacing: 3px;
+                            Text { text: line.code + " · " + row.verse + (line.missing ? " — verse not present in supplied text" : ""); color: root.tint(line.color-index); font-weight: 700; font-size: 12px; wrap: word-wrap; }
+                            DiffFlow { tokens: line.tokens; tint: root.tint(line.color-index); rtl: line.rtl; }
+                        }
+                        Rectangle { height: 1px; background: Theme.border; }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Main window
 // ---------------------------------------------------------------------------
@@ -706,9 +797,6 @@ export component MainWindow inherits Window {
     callback search-study-word(int, int);
     callback open-library();
     callback follow-reference(int, int, int);
-    in-out property <bool> import-ai: false;
-    in-out property <string> import-model;
-    in-out property <string> import-limit: "20";
     /// Which entry each picker starts on, so a restored session shows the
     /// text it actually opened.
     in property <int> primary-index;
@@ -722,6 +810,10 @@ export component MainWindow inherits Window {
     in-out property <int> extra-count: 0;
     in property <int> third-index;
     in property <int> fourth-index;
+    in property <[CompareRow]> comparison-rows;
+    in property <string> comparison-primary-code;
+    in-out property <bool> comparison;
+    callback toggle-comparison();
     in property <[PairRow]> pairs;      // both columns as one list (locked)
     in property <[SearchItem]> results;
 
@@ -780,7 +872,7 @@ export component MainWindow inherits Window {
     callback primary-changed(int);
     callback secondary-changed(int);
     callback toggle-translation-visibility(int);
-    callback import-docx(string, string, string, string, bool, string, string);
+    callback import-docx(string, string, string, string);
     callback extra-changed(int, int);
     callback add-translation();
     callback remove-translation();
@@ -875,6 +967,10 @@ export component MainWindow inherits Window {
                             active: root.parallel;
                             clicked => { root.toggle-parallel(); }
                         }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Pill { label: root.comparison ? "Compare ✓" : "Compare"; active: root.comparison; clicked => { root.toggle-comparison(); } }
                     }
                     if root.reader-available: VerticalLayout {
                         alignment: center;
@@ -1066,7 +1162,7 @@ export component MainWindow inherits Window {
                         }
                         if root.show-import: Rectangle {
                             background: Theme.panel-alt;
-                            height: root.import-ai ? 510px : 390px;
+                            height: 390px;
                             VerticalLayout {
                                 padding: 7px;
                                 spacing: 5px;
@@ -1078,14 +1174,10 @@ export component MainWindow inherits Window {
                                 LineEdit { text <=> root.import-name; placeholder-text: "Bibelen 1930 (my edition)"; }
                                 Text { text: "Language code: nb, en, grc, hbo"; color: Theme.muted; font-size: 11px; }
                                 LineEdit { text <=> root.import-lang; }
-                                Text { text: "Automatic word connections run after import. Suggestions need review."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-                                CheckBox { text: "Use optional AI assistance"; checked <=> root.import-ai; enabled: !root.import-busy; }
-                                if root.import-ai: Text { text: "Sends verse text to OpenAI; API usage is billed. Requires OPENAI_API_KEY."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
-                                if root.import-ai: LineEdit { text <=> root.import-model; placeholder-text: "OpenAI model name"; }
-                                if root.import-ai: LineEdit { text <=> root.import-limit; placeholder-text: "Maximum AI verses (1–1000)"; }
+                                Text { text: "Text-only import. Explicit prepared links are read if present; no connections are guessed."; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
                                 Pill {
-                                    label: root.import-busy ? "Importing and connecting…" : "Import and connect words";
-                                    clicked => { if (!root.import-busy) { root.import-docx(root.import-path, root.import-code, root.import-name, root.import-lang, root.import-ai, root.import-model, root.import-limit); } }
+                                    label: root.import-busy ? "Importing…" : "Import Bible";
+                                    clicked => { if (!root.import-busy) { root.import-docx(root.import-path, root.import-code, root.import-name, root.import-lang); } }
                                 }
                                 Text {
                                     text: root.import-status;
@@ -1322,7 +1414,14 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { height: 1px; background: Theme.border; }
 
-                        ParallelColumns {
+                        if root.comparison: ComparisonView {
+                            vertical-stretch: 1;
+                            rows: root.comparison-rows;
+                            primary-code: root.comparison-primary-code;
+                            nav-epoch: root.nav-epoch;
+                            target-index: root.target-index;
+                        }
+                        if !root.comparison: ParallelColumns {
                             vertical-stretch: 1;
                             rows: root.rows;
                             rows2: root.rows2;

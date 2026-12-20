@@ -58,11 +58,11 @@ fn validate(payload:&Payload,verses:&BTreeMap<(i64,i64,i64),String>,lang:&str)->
     }
     Ok(())
 }
-pub fn apply(conn:&Connection,tid:i64,payload:&Payload)->Result<crate::auto_align::Report,Error>{
+pub fn apply(conn:&Connection,tid:i64,payload:&Payload)->Result<crate::personal_import::ImportReport,Error>{
     conn.execute_batch("CREATE TABLE IF NOT EXISTS personal_alignment_imports(translation_id INTEGER PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS personal_word_links(translation_id INTEGER NOT NULL,book INTEGER NOT NULL,chapter INTEGER NOT NULL,verse INTEGER NOT NULL,target_position INTEGER NOT NULL,source_translation_id INTEGER NOT NULL,source_position INTEGER NOT NULL,score REAL NOT NULL,method TEXT NOT NULL,PRIMARY KEY(translation_id,book,chapter,verse,target_position,source_translation_id,source_position));
         CREATE TABLE IF NOT EXISTS personal_alignment_notes(translation_id INTEGER,book INTEGER,chapter INTEGER,verse INTEGER,note TEXT,PRIMARY KEY(translation_id,book,chapter,verse));")?;
-    let mut report=crate::auto_align::Report { verses:payload.verses.len(),prepared:true,..Default::default() };
+    let mut report=crate::personal_import::ImportReport { verses:payload.verses.len(),prepared:true,..Default::default() };
     for v in &payload.verses {
         let sid:i64=conn.query_row("SELECT id FROM translations WHERE code=?1",[&v.source],|r|r.get(0))?;
         if !v.issue.is_empty(){report.flagged+=1;conn.execute("INSERT INTO personal_alignment_notes VALUES(?1,?2,?3,?4,?5)",params![tid,v.book,v.chapter,v.verse,v.issue])?;}

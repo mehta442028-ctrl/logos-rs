@@ -26,6 +26,7 @@ pub struct Session {
     pub book: i64,
     pub chapter: i64,
     pub parallel: bool,
+    pub comparison: bool,
     pub scroll_lock: bool,
     pub reader: bool,
     /// The cut-off the reader chose by hand, as a count. `None` leaves each
@@ -50,6 +51,7 @@ impl Default for Session {
             book: 1,
             chapter: 1,
             parallel: false,
+            comparison: false,
             scroll_lock: true,
             reader: false,
             threshold: None,

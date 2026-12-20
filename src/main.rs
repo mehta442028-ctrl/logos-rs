@@ -172,6 +172,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // A user-imported translation is stored in an isolated writable copy.
     // Prefer it on subsequent launches; bundled files remain unmodified.
+    if let Some(resource)=logos_rs::local_bibles::resource_path(){
+        if let Err(e)=logos_rs::local_bibles::install(&db,&resource){eprintln!("Local Bible import failed; existing texts preserved: {e}");}
+    }
     let personal_db = logos_rs::personal_import::personal_db_path()?;
     let db = if personal_db.is_file() { personal_db } else { db };
     let bible = Bible::open(&db)?;
@@ -436,7 +439,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // completed transaction; a failed import never adds a partial translation.
     let import_poll = slint::Timer::default();
     {
-        type ImportResult = Result<logos_rs::auto_align::Report, String>;
+        type ImportResult = Result<logos_rs::personal_import::ImportReport, String>;
         let pending = Rc::new(RefCell::new(None::<std::sync::mpsc::Receiver<ImportResult>>));
         let (w, state_for_poll) = ctx!();
         let receiver = pending.clone();
@@ -472,23 +475,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         let w = ui.as_weak();
         let bundled_db = logos_rs::importer::db_path();
-        ui.on_import_docx(move |path, code, name, lang, use_ai, model, limit| {
+        ui.on_import_docx(move |path, code, name, lang| {
             let ui = w.unwrap();
             if pending.borrow().is_some() { return; }
-            let ai = if use_ai {
-                let config = limit.parse::<usize>().map_err(|_| "AI verse limit must be a number".to_string())
-                    .and_then(|n| logos_rs::auto_align::AiConfig::from_env(model.as_str(), n).map_err(|e| e.to_string()));
-                match config { Ok(c) => Some(c), Err(e) => { ui.set_import_status(e.into()); return; } }
-            } else { None };
             let source = if bundled_db.is_file() { bundled_db.clone() }
                 else { logos_rs::personal_import::personal_db_path().unwrap_or_default() };
             let (tx, rx) = std::sync::mpsc::channel();
             *pending.borrow_mut() = Some(rx);
             ui.set_import_busy(true);
-            ui.set_import_status("Importing and connecting words. You can keep reading; leave the app open until this finishes.".into());
+            ui.set_import_status("Importing text. You can keep reading; leave the app open until this finishes.".into());
             std::thread::spawn(move || {
-                let result = logos_rs::personal_import::import_docx_aligned(&source, std::path::Path::new(path.as_str()),
-                    code.as_str(), name.as_str(), lang.as_str(), ai.as_ref()).map_err(|e| e.to_string());
+                let result = logos_rs::personal_import::import_docx_prepared(&source, std::path::Path::new(path.as_str()),
+                    code.as_str(), name.as_str(), lang.as_str()).map_err(|e| e.to_string());
                 let _ = tx.send(result);
             });
         });
@@ -514,8 +512,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.on_toggle_parallel(move || {
             let ui = w.unwrap();
             ui.set_parallel(!ui.get_parallel());
+            if !ui.get_parallel(){ui.set_comparison(false);}
             refresh_reading(&ui, &state);
         });
+    }
+    {
+        let (w,state)=ctx!();
+        ui.on_toggle_comparison(move ||{let ui=w.unwrap();ui.set_comparison(!ui.get_comparison());if ui.get_comparison(){ui.set_parallel(true);}refresh_reading(&ui,&state);});
     }
     {
         let (w, state) = ctx!();
@@ -860,6 +863,7 @@ fn restore(ui: &MainWindow, saved: &Session, primary: usize, secondary: usize) {
     ui.set_text_size(text_size);
     ui.global::<Theme>().set_reading_size(text_size);
     ui.set_parallel(saved.parallel);
+    ui.set_comparison(saved.comparison && saved.parallel);
     ui.set_scroll_lock(saved.scroll_lock);
     ui.set_reader(saved.reader);
     ui.set_primary_index(primary as i32);
@@ -895,6 +899,7 @@ fn snapshot(ui: &MainWindow, st: &State) -> Session {
         book: st.book,
         chapter: st.chapter,
         parallel: ui.get_parallel(),
+        comparison: ui.get_comparison(),
         scroll_lock: ui.get_scroll_lock(),
         reader: ui.get_reader(),
         // Only a hand-picked cut-off is worth restoring; otherwise each corpus
@@ -1037,6 +1042,7 @@ fn refresh_reading(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         if slot == 0 { ui.set_rows3(ModelRc::new(VecModel::from(rows))); }
         else { ui.set_rows4(ModelRc::new(VecModel::from(rows))); }
     }
+    if ui.get_comparison(){refresh_comparison(ui,&st);}
     let locked = parallel && ui.get_scroll_lock();
     // A search hit lands on its verse: hand the view the row index (rows are
     // in verse order but a translation may skip a verse, so look it up), or
@@ -1542,6 +1548,39 @@ mod layout_tests {
         ui.window().take_snapshot().unwrap();
         assert!(ElementQuery::from_root(&ui).match_inherits("PairedColumn").find_all().is_empty());
         assert_eq!(ElementQuery::from_root(&ui).match_inherits("ReadingColumn").find_all().len(), 4);
+        ui.set_comparison(true);
+        ui.set_show_word(false);
+        ui.set_comparison_primary_code("PRIMARY".into());
+        let primary = "In the beginning God created the heavens and the earth.";
+        let tokens = |other: &str| ModelRc::new(VecModel::from(logos_rs::comparison::diff(primary, other).into_iter().map(|t| CompareToken { text:t.text.into(),kind:t.kind }).collect::<Vec<_>>()));
+        for count in 2..=4 {
+            ui.set_comparison_rows(ModelRc::new(VecModel::from((1..=10).map(|verse| CompareRow {
+                verse, primary:tokens(primary), missing_primary:false,primary_rtl:false,
+                variants:ModelRc::new(VecModel::from((1..count).map(|n|CompareLine {
+                    code:format!("COMPARE{n}").into(),color_index:n,missing:false,rtl:false,
+                    tokens:tokens("At the beginning God made the heaven and earth."),
+                }).collect::<Vec<_>>())),
+            }).collect::<Vec<_>>())));
+            for width in [720.,1200.] {
+                ui.window().set_size(slint::LogicalSize::new(width,900.));
+                let snapshot=ui.window().take_snapshot().unwrap();
+                let flows=ElementQuery::from_root(&ui).match_inherits("DiffFlow").find_all();
+                assert_eq!(flows.len(),10*count as usize);
+                for flow in flows {
+                    assert!(flow.size().height>10.,"comparison words need a visible row");
+                    let p=flow.absolute_position();
+                    for t in flow.query_descendants().match_inherits("Text").find_all() {
+                        let x=t.absolute_position().x;
+                        assert!(x>=p.x-1. && x+t.size().width<=p.x+flow.size().width+1.,"comparison text overflows");
+                    }
+                }
+                if count==4 && width==1200. && let Ok(dir)=std::env::var("LAYOUT_SNAPSHOTS") {
+                    let mut ppm=format!("P6\n{} {}\n255\n",snapshot.width(),snapshot.height()).into_bytes();
+                    for pixel in snapshot.as_bytes().chunks_exact(4) {ppm.extend_from_slice(&pixel[..3]);}
+                    std::fs::write(format!("{dir}/comparison.ppm"),ppm).unwrap();
+                }
+            }
+        }
         let lib=LibraryWindow::new().unwrap();
         lib.set_work_labels(ModelRc::new(VecModel::from(vec![SharedString::from("Matthew Henry — Complete Unabridged Commentary")])));
         lib.set_section_labels(ModelRc::new(VecModel::from(vec![SharedString::from("Genesis 1")])));
@@ -1619,4 +1658,19 @@ fn make_library_window(main:&MainWindow)->Result<LibraryWindow,Box<dyn std::erro
     {let w=ui.as_weak();let works=works.clone();ui.on_open_source(move ||{let ui=w.unwrap();if let Some(work)=works.get(ui.get_work_index().max(0) as usize){let _=logos_rs::study::open_url(&work.source);}});}
     {let w=ui.as_weak();ui.on_resize_text(move |delta|{let ui=w.unwrap();ui.set_text_size((ui.get_text_size()+delta).clamp(11.0,36.0));});}
     Ok(ui)
+}
+
+fn refresh_comparison(ui:&MainWindow,st:&State){
+    use std::collections::{BTreeMap,BTreeSet};
+    let mut indices=vec![st.primary,st.secondary];indices.extend(st.extra.iter().take(2).copied());
+    let texts:Vec<BTreeMap<i64,String>>=indices.iter().map(|&i|st.bible.chapter(st.translations[i].id,st.book,st.chapter).unwrap_or_default().into_iter().map(|v|(v.verse,v.text)).collect()).collect();
+    let refs:BTreeSet<_>=texts.iter().flat_map(|m|m.keys().copied()).collect();
+    fn model(tokens:Vec<logos_rs::comparison::Token>)->ModelRc<CompareToken>{ModelRc::new(VecModel::from(tokens.into_iter().map(|t|CompareToken{text:t.text.into(),kind:t.kind}).collect::<Vec<_>>()))}
+    let rows=refs.into_iter().map(|verse|{
+        let primary=texts[0].get(&verse);let original=primary.map(String::as_str).unwrap_or("");
+        let variants=(1..indices.len()).map(|n|{let text=texts[n].get(&verse);let t=&st.translations[indices[n]];
+            CompareLine{code:t.code.clone().into(),tokens:model(logos_rs::comparison::diff(original,text.map(String::as_str).unwrap_or(""))),color_index:n as i32,missing:text.is_none(),rtl:t.rtl}
+        }).collect::<Vec<_>>();
+        CompareRow{verse:verse as i32,primary:model(logos_rs::comparison::diff(original,original)),missing_primary:primary.is_none(),primary_rtl:st.translations[st.primary].rtl,variants:ModelRc::new(VecModel::from(variants)))}).collect::<Vec<_>>();
+    ui.set_comparison_primary_code(st.translations[st.primary].code.clone().into());ui.set_comparison_rows(ModelRc::new(VecModel::from(rows)));
 }
