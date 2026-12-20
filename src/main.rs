@@ -1671,6 +1671,6 @@ fn refresh_comparison(ui:&MainWindow,st:&State){
         let variants=(1..indices.len()).map(|n|{let text=texts[n].get(&verse);let t=&st.translations[indices[n]];
             CompareLine{code:t.code.clone().into(),tokens:model(logos_rs::comparison::diff(original,text.map(String::as_str).unwrap_or(""))),color_index:n as i32,missing:text.is_none(),rtl:t.rtl}
         }).collect::<Vec<_>>();
-        CompareRow{verse:verse as i32,primary:model(logos_rs::comparison::diff(original,original)),missing_primary:primary.is_none(),primary_rtl:st.translations[st.primary].rtl,variants:ModelRc::new(VecModel::from(variants)))}).collect::<Vec<_>>();
+        CompareRow{verse:verse as i32,primary:model(logos_rs::comparison::diff(original,original)),missing_primary:primary.is_none(),primary_rtl:st.translations[st.primary].rtl,variants:ModelRc::new(VecModel::from(variants))}}).collect::<Vec<_>>();
     ui.set_comparison_primary_code(st.translations[st.primary].code.clone().into());ui.set_comparison_rows(ModelRc::new(VecModel::from(rows)));
 }
