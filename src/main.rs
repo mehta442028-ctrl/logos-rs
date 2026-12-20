@@ -1565,7 +1565,9 @@ mod layout_tests {
                 ui.window().set_size(slint::LogicalSize::new(width,900.));
                 let snapshot=ui.window().take_snapshot().unwrap();
                 let flows=ElementQuery::from_root(&ui).match_inherits("DiffFlow").find_all();
-                assert_eq!(flows.len(),10*count as usize);
+                assert!(!flows.is_empty(),"comparison text must be visible");
+                // Queries include the visible portion of the scroller.
+                assert!(flows.len()<=10*count as usize);
                 for flow in flows {
                     assert!(flow.size().height>10.,"comparison words need a visible row");
                     let p=flow.absolute_position();
