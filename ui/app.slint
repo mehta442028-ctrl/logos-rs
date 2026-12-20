@@ -719,7 +719,7 @@ component ComparisonView inherits Rectangle {
     property <bool> seeking;
     public function land-at(y: length) {
         if (!root.seeking || (y <= 0px && root.target-index > 0)) { return; }
-        scroller.content-y = max(-y,scroller.visible-height-scroller.content-height);
+        scroller.content-y = max(-y,scroller.visible-height - scroller.content-height);
         root.seeking = false;
     }
     init => { root.seeking = root.target-index >= 0; }
@@ -980,7 +980,7 @@ export component MainWindow inherits Window {
                             clicked => { root.toggle-reader(); }
                         }
                     }
-                    if root.parallel: VerticalLayout {
+                    if root.parallel && !root.comparison: VerticalLayout {
                         alignment: center;
                         Pill {
                             label: root.scroll-lock ? "🔗 Linked" : "⛓ Unlinked";

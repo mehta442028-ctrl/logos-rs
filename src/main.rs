@@ -435,7 +435,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             refresh_reading(&ui, &state);
         });
     }
-    // Keep imports/alignment off the UI thread. The timer only applies a
+    // Keep text and prepared-link imports off the UI thread. The timer only applies a
     // completed transaction; a failed import never adds a partial translation.
     let import_poll = slint::Timer::default();
     {
@@ -1043,7 +1043,7 @@ fn refresh_reading(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         else { ui.set_rows4(ModelRc::new(VecModel::from(rows))); }
     }
     if ui.get_comparison(){refresh_comparison(ui,&st);}
-    let locked = parallel && ui.get_scroll_lock();
+    let locked = parallel && (ui.get_scroll_lock() || ui.get_comparison());
     // A search hit lands on its verse: hand the view the row index (rows are
     // in verse order but a translation may skip a verse, so look it up), or
     // -1 for the top of the chapter.

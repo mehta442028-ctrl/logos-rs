@@ -213,7 +213,7 @@ impl Bible {
         let args = rusqlite::params![tid,word.book,word.chapter,word.verse,word.position];
         let mut stmt = self.conn.prepare(&query)?;
         let words: Vec<Word> = stmt.query_map(args, map_word)?.collect::<rusqlite::Result<_>>()?;
-        let note = if words.is_empty() { "No reliable automatic connection found for this word.".to_string() }
+        let note = if words.is_empty() { "No recorded original-language connection for this word.".to_string() }
             else {
                 let method: String = self.conn.query_row("SELECT method FROM personal_word_links WHERE translation_id=?1 AND book=?2 AND chapter=?3 AND verse=?4 AND target_position=?5 LIMIT 1",
                     rusqlite::params![tid,word.book,word.chapter,word.verse,word.position], |r| r.get(0))?;

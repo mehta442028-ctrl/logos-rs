@@ -93,6 +93,12 @@ with tempfile.TemporaryDirectory() as tmp:
     with sqlite3.connect(personal) as db:
         assert db.execute("SELECT count(*) FROM translations WHERE code='LOCALTEST'").fetchone()[0]==1
         assert db.execute("SELECT count(*) FROM words w JOIN translations t ON t.id=w.translation_id WHERE t.code='LOCALTEST' AND strongs IS NOT NULL").fetchone()[0]==0
+    # A bundled code must never replace a separately imported personal translation.
+    protected={'version':1,'translations':[{'code':'CITEST','name':'Collision','digest':'b'*64,'verses':[{'book':1,'chapter':1,'verse':1,'text':'Replacement'}]}]}
+    bundle.write_bytes(gzip.compress(json.dumps(protected).encode()))
+    stable=digest(personal)
+    assert subprocess.run(local,env=env).returncode!=0
+    assert digest(personal)==stable
     # Duplicate imports must fail without changing the database.
     personal_before = digest(personal)
     assert subprocess.run(cmd, env=env).returncode != 0
