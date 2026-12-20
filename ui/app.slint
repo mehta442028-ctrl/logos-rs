@@ -678,12 +678,14 @@ component DiffFlow inherits Rectangle {
     in property <[CompareToken]> tokens;
     in property <color> tint;
     in property <bool> rtl;
-    preferred-height: flow.preferred-height;
+    height: flow.preferred-height;
+    vertical-stretch: 0;
     clip: true;
     flow := FlexboxLayout {
+        x: 0px; y: 0px;
         width: root.width;
         height: self.preferred-height;
-        spacing-horizontal: 4px;
+        spacing-horizontal: max(4px, Theme.reading-size * 0.28);
         spacing-vertical: 2px;
         alignment: start;
         cross-axis-alignment: start;
@@ -741,7 +743,7 @@ component ComparisonView inherits Rectangle {
                 spacing: 18px;
                 for row[i] in root.rows: verse-block := Rectangle {
                     Timer { interval: 20ms; running: root.seeking && i == root.target-index; triggered => { root.land-at(verse-block.y); } }
-                    preferred-height: verse-body.preferred-height;
+                    height: verse-body.preferred-height;
                     verse-body := VerticalLayout {
                         width: parent.width;
                         spacing: 5px;

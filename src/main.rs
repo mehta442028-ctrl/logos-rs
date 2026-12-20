@@ -1570,6 +1570,7 @@ mod layout_tests {
                 assert!(flows.len()<=10*count as usize);
                 for flow in flows {
                     assert!(flow.size().height>10.,"comparison words need a visible row");
+                    assert!(flow.size().height<150.,"short comparison lines must not expand with blank space: {:?}",flow.size());
                     let p=flow.absolute_position();
                     for t in flow.query_descendants().match_inherits("Text").find_all() {
                         let x=t.absolute_position().x;
